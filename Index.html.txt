@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CAC Baisses">
+<title>CAC 40 : baisses</title>
+<style>
+  body { font-family: -apple-system, sans-serif; margin: 0; background: #f4f4f6; padding-bottom: 70px; }
+  header { position: sticky; top: 0; background: #fff; padding: 12px; box-shadow: 0 1px 4px #0002; z-index: 5; }
+  .titre { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 18px; margin: 0; }
+  #actualiser { border: 0; background: #d32f2f; color: #fff; border-radius: 16px; padding: 8px 14px; font-size: 15px; }
+  #maj { font-size: 12px; color: #888; margin: 4px 0 8px; }
+  .periodes, .tris { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 6px; }
+  .periodes button, .tris button { border: 0; border-radius: 16px; padding: 8px 14px; background: #e4e4e8; font-size: 15px; white-space: nowrap; }
+  .periodes button.actif { background: #d32f2f; color: #fff; }
+  .tris button.actif { background: #333; color: #fff; }
+  .ligne { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #fff; border-bottom: 1px solid #eee; }
+  .ligne input { width: 22px; height: 22px; flex-shrink: 0; }
+  .corps { flex: 1; }
+  .nom { font-weight: 600; }
+  .prix { color: #666; font-size: 13px; }
+  .haut { color: #888; font-size: 12px; }
+  .var { font-weight: 700; }
+  .baisse { color: #d32f2f; }
+  .hausse { color: #2e7d32; }
+  #etat { padding: 16px; text-align: center; color: #666; }
+  .infos-titre { padding: 12px 16px 4px; font-weight: 700; background: #f4f4f6; }
+  .article { display: block; padding: 10px 16px; background: #fff; border-bottom: 1px solid #eee; text-decoration: none; color: #111; }
+  .article small { display: block; color: #888; margin-top: 2px; }
+  .vide { padding: 24px 16px; text-align: center; color: #666; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ddd; padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; background: none; padding: 14px; font-size: 16px; color: #666; }
+  nav button.actif { color: #d32f2f; font-weight: 700; }
+  .cache { display: none; }
+</style>
+</head>
+<body>
+
+<div id="vueCours">
+  <header>
+    <div class="titre">
+      <h1>CAC 40 : plus fortes baisses</h1>
+      <button id="actualiser">Actualiser</button>
+    </div>
+    <div id="maj"></div>
+    <div class="periodes" id="periodes"></div>
+    <div class="tris" id="tris"></div>
+  </header>
+  <div id="etat">Chargement...</div>
+  <div id="liste"></div>
+</div>
+
+<div id="vueInfos" class="cache">
+  <header>
+    <div class="titre"><h1>Veille : infos</h1></div>
+    <div id="selection" class="prix"></div>
+  </header>
+  <div id="infos"></div>
+</div>
+
+<nav>
+  <button id="ongletCours" class="actif">Cours</button>
+  <button id="ongletInfos">Infos</button>
+</nav>
+
+<script>
+const VALEURS = {
+  'AI.PA': 'Air Liquide', 'AIR.PA': 'Airbus', 'ALO.PA': 'Alstom', 'MT.AS': 'ArcelorMittal',
+  'CS.PA': 'AXA', 'BNP.PA': 'BNP Paribas', 'EN.PA': 'Bouygues', 'CAP.PA': 'Capgemini',
+  'CA.PA': 'Carrefour', 'ACA.PA': 'Crédit Agricole', 'BN.PA': 'Danone', 'DSY.PA': 'Dassault Systèmes',
+  'EDEN.PA': 'Edenred', 'ENGI.PA': 'Engie', 'EL.PA': 'EssilorLuxottica', 'ERF.PA': 'Eurofins',
+  'RMS.PA': 'Hermès', 'KER.PA': 'Kering', 'OR.PA': "L'Oréal", 'LR.PA': 'Legrand',
+  'MC.PA': 'LVMH', 'ML.PA': 'Michelin', 'ORA.PA': 'Orange', 'RI.PA': 'Pernod Ricard',
+  'PUB.PA': 'Publicis', 'RNO.PA': 'Renault', 'SAF.PA': 'Safran', 'SGO.PA': 'Saint-Gobain',
+  'SAN.PA': 'Sanofi', 'SU.PA': 'Schneider Electric', 'GLE.PA': 'Société Générale',
+  'STMPA.PA': 'STMicroelectronics', 'HO.PA': 'Thales', 'TTE.PA': 'TotalEnergies',
+  'URW.AS': 'Unibail-Rodamco-Westfield', 'VIE.PA': 'Veolia', 'DG.PA': 'Vinci'
+};
+// Séances de bourse par période (approximatif)
+const PERIODES = { 'Jour': 1, 'Semaine': 5, 'Mois': 21, '3 mois': 63, '6 mois': 126, '12 mois': 252 };
+const TRIS = { 'Plus forte baisse': 'baisse', 'Moins forte baisse': 'hausse', 'Nom A-Z': 'nom' };
+const RELAIS = 'https://corsproxy.io/?url=';
+
+let actions = [];
+let periode = 'Jour';
+let tri = 'Plus forte baisse';
+const selection = new Set(); // noms des entreprises cochées
+
+function formatDate(ts) {
+  return new Date(ts * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function echapper(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+async function charger(ticker, nom) {
+  const url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + ticker + '?range=1y&interval=1d';
+  try {
+    const rep = await fetch(RELAIS + encodeURIComponent(url));
+    if (!rep.ok) return null;
+    const data = await rep.json();
+    const res = data.chart.result[0];
+    const dates = res.timestamp;
+    const brut = res.indicators.quote[0].close;
+    const points = [];
+    for (let i = 0; i < brut.length; i++) {
+      if (brut[i] != null) points.push({ t: dates[i], c: brut[i] });
+    }
+    if (points.length < 2) return null;
+    const dernier = points[points.length - 1].c;
+    let haut = points[0];
+    for (const p of points) if (p.c > haut.c) haut = p;
+    const variations = {};
+    for (const [label, n] of Object.entries(PERIODES)) {
+      const i = points.length - 1 - n;
+      variations[label] = i >= 0 ? (dernier - points[i].c) / points[i].c * 100 : null;
+    }
+    return { ticker, nom, dernier, haut: haut.c, dateHaut: haut.t, variations };
+  } catch (e) { return null; }
+}
+
+function afficher() {
+  const liste = actions.filter(a => a.variations[periode] !== null);
+  const mode = TRIS[tri];
+  if (mode === 'baisse') liste.sort((a, b) => a.variations[periode] - b.variations[periode]);
+  else if (mode === 'hausse') liste.sort((a, b) => b.variations[periode] - a.variations[periode]);
+  else liste.sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  document.getElementById('liste').innerHTML = liste.map(a => {
+    const v = a.variations[periode];
+    const coche = selection.has(a.nom) ? ' checked' : '';
+    return '<label class="ligne"><input type="checkbox" data-nom="' + echapper(a.nom) + '"' + coche + '>' +
+      '<div class="corps"><div class="nom">' + echapper(a.nom) + '</div>' +
+      '<div class="prix">Actuel : ' + a.dernier.toFixed(2) + ' €</div>' +
+      '<div class="haut">Plus haut 12 mois : ' + a.haut.toFixed(2) + ' €, le ' + formatDate(a.dateHaut) + '</div></div>' +
+      '<div class="var ' + (v < 0 ? 'baisse' : 'hausse') + '">' +
+      (v >= 0 ? '+' : '') + v.toFixed(2) + ' %</div></label>';
+  }).join('');
+  document.querySelectorAll('#liste input').forEach(box => {
+    box.onchange = () => {
+      if (box.checked) selection.add(box.dataset.nom); else selection.delete(box.dataset.nom);
+      majOngletInfos();
+    };
+  });
+  majOngletInfos();
+}
+
+function boutons() {
+  const zone = document.getElementById('periodes');
+  zone.innerHTML = '';
+  for (const p of Object.keys(PERIODES)) {
+    const b = document.createElement('button');
+    b.textContent = p;
+    if (p === periode) b.className = 'actif';
+    b.onclick = () => { periode = p; boutons(); afficher(); };
+    zone.appendChild(b);
+  }
+  const zoneTri = document.getElementById('tris');
+  zoneTri.innerHTML = '';
+  for (const t of Object.keys(TRIS)) {
+    const b = document.createElement('button');
+    b.textContent = t;
+    if (t === tri) b.className = 'actif';
+    b.onclick = () => { tri = t; boutons(); afficher(); };
+    zoneTri.appendChild(b);
+  }
+}
+
+// ---------- Onglet infos ----------
+const cacheInfos = {}; // nom -> articles déjà chargés
+
+async function chargerInfos(nom) {
+  if (cacheInfos[nom]) return cacheInfos[nom];
+  const flux = 'https://news.google.com/rss/search?q=' + encodeURIComponent(nom + ' bourse') + '&hl=fr&gl=FR&ceid=FR:fr';
+  try {
+    const rep = await fetch(RELAIS + encodeURIComponent(flux));
+    if (!rep.ok) return [];
+    const xml = new DOMParser().parseFromString(await rep.text(), 'text/xml');
+    const articles = Array.from(xml.querySelectorAll('item')).slice(0, 5).map(it => ({
+      titre: it.querySelector('title') ? it.querySelector('title').textContent : '',
+      lien: it.querySelector('link') ? it.querySelector('link').textContent : '#',
+      date: it.querySelector('pubDate') ? it.querySelector('pubDate').textContent : ''
+    }));
+    cacheInfos[nom] = articles;
+    return articles;
+  } catch (e) { return []; }
+}
+
+async function majOngletInfos() {
+  const noms = Array.from(selection);
+  document.getElementById('selection').textContent = noms.length
+    ? noms.length + ' entreprise(s) sélectionnée(s)'
+    : '';
+  const zone = document.getElementById('infos');
+  if (!noms.length) {
+    zone.innerHTML = '<div class="vide">Coche une ou plusieurs entreprises dans l\'onglet Cours pour voir leurs infos ici.</div>';
+    return;
+  }
+  zone.innerHTML = '<div class="vide">Chargement des infos...</div>';
+  const resultats = await Promise.all(noms.map(chargerInfos));
+  zone.innerHTML = noms.map((nom, i) => {
+    const arts = resultats[i];
+    const corps = arts.length
+      ? arts.map(a => '<a class="article" href="' + echapper(a.lien) + '" target="_blank" rel="noopener">' +
+          echapper(a.titre) + '<small>' + echapper(a.date) + '</small></a>').join('')
+      : '<div class="vide">Aucune info trouvée.</div>';
+    return '<div class="infos-titre">' + echapper(nom) + '</div>' + corps;
+  }).join('');
+}
+
+// ---------- Onglets ----------
+function montrer(vue) {
+  document.getElementById('vueCours').classList.toggle('cache', vue !== 'cours');
+  document.getElementById('vueInfos').classList.toggle('cache', vue !== 'infos');
+  document.getElementById('ongletCours').classList.toggle('actif', vue === 'cours');
+  document.getElementById('ongletInfos').classList.toggle('actif', vue === 'infos');
+}
+document.getElementById('ongletCours').onclick = () => montrer('cours');
+document.getElementById('ongletInfos').onclick = () => montrer('infos');
+
+// ---------- Chargement et actualisation ----------
+async function demarrer() {
+  const bouton = document.getElementById('actualiser');
+  bouton.disabled = true;
+  bouton.textContent = '...';
+  document.getElementById('etat').textContent = 'Chargement...';
+  for (const k in cacheInfos) delete cacheInfos[k];
+  const resultats = await Promise.all(Object.entries(VALEURS).map(([t, n]) => charger(t, n)));
+  actions = resultats.filter(Boolean);
+  document.getElementById('etat').textContent = actions.length
+    ? actions.length + ' valeurs chargées sur 37'
+    : 'Impossible de charger les cours. Réessaie plus tard.';
+  document.getElementById('maj').textContent = 'Mis à jour à ' +
+    new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  bouton.disabled = false;
+  bouton.textContent = 'Actualiser';
+  afficher();
+}
+document.getElementById('actualiser').onclick = demarrer;
+boutons();
+demarrer();
+</script>
+</body>
+</html>
