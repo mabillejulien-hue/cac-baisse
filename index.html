@@ -82,12 +82,13 @@ const VALEURS = {
 // Séances de bourse par période (approximatif)
 const PERIODES = { 'Jour': 1, 'Semaine': 5, 'Mois': 21, '3 mois': 63, '6 mois': 126, '12 mois': 252 };
 const TRIS = { 'Plus forte baisse': 'baisse', 'Moins forte baisse': 'hausse', 'Nom A-Z': 'nom' };
-const RELAIS = 'https://corsproxy.io/?url=';
+// Relais CORS : allorigins (remplace corsproxy.io, qui ne répondait pas)
+const RELAIS = 'https://api.allorigins.win/raw?url=';
 
 let actions = [];
 let periode = 'Jour';
 let tri = 'Plus forte baisse';
-const selection = new Set(); // noms des entreprises cochées
+const selection = new Set();
 
 function formatDate(ts) {
   return new Date(ts * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -170,7 +171,7 @@ function boutons() {
 }
 
 // ---------- Onglet infos ----------
-const cacheInfos = {}; // nom -> articles déjà chargés
+const cacheInfos = {};
 
 async function chargerInfos(nom) {
   if (cacheInfos[nom]) return cacheInfos[nom];
